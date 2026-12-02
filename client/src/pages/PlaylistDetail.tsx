@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FastAverageColor } from 'fast-average-color';
 import { api } from '../api/client';
+import { resolveUploadUrl } from '../utils/media';
 import { useAuth } from '../store/auth';
 import { usePlayer } from '../store/player';
 import SortableTrackRow from '../components/SortableTrackRow';
@@ -272,7 +273,7 @@ export default function PlaylistDetail() {
           {playlist.coverUrl ? (
             <img 
               ref={imgRef}
-              src={`http://localhost:5000/uploads/${playlist.coverUrl}`} 
+              src={resolveUploadUrl(playlist.coverUrl) ?? '/Defcover.png'} 
               alt="Cover" 
               className="playlist-cover-img"
               crossOrigin="anonymous"
@@ -453,7 +454,7 @@ export default function PlaylistDetail() {
         <div className="cover-fullscreen-modal" onClick={() => setIsCoverOpen(false)}>
           <div className="cover-fullscreen-content" onClick={(e) => e.stopPropagation()}>
             {playlist.coverUrl ? (
-              <img src={`http://localhost:5000/uploads/${playlist.coverUrl}`} alt="Cover" className="cover-fullscreen-img" />
+              <img src={resolveUploadUrl(playlist.coverUrl) ?? '/Defcover.png'} alt="Cover" className="cover-fullscreen-img" />
             ) : (
               <div className="cover-fullscreen-placeholder">
                 <svg viewBox="0 0 24 24" width="120" height="120" fill="#fff"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" /></svg>

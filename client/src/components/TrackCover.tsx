@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { resolveUploadUrl } from '../utils/media';
 
 interface Props {
   coverUrl: string | null | undefined;
@@ -8,9 +9,7 @@ interface Props {
 }
 
 export default function TrackCover({ coverUrl, alt, className = 'track-row-cover', children }: Props) {
-  const src = coverUrl
-    ? `http://localhost:5000/uploads/${coverUrl}`
-    : '/Defcover.png';
+  const src = resolveUploadUrl(coverUrl) ?? '/Defcover.png';
 
   return (
     <div className={className}>

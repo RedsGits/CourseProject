@@ -7,6 +7,7 @@ import { useTheme } from '../store/theme';
 import Player from './Player';
 import BrandLogo from './BrandLogo';
 import { resolveAvatarUrl } from '../utils/media';
+import { useScrollRestoration } from '../hooks/useScrollRestoration';
 
 const IconSun = () => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
@@ -60,6 +61,7 @@ export default function Layout() {
   const [avatarLoaded, setAvatarLoaded] = useState(false);
   const [isTouchSidebar, setIsTouchSidebar] = useState(false);
   const [isTouchExpanded, setIsTouchExpanded] = useState(false);
+  const appRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
@@ -70,6 +72,8 @@ export default function Layout() {
     armed: false,
     dragging: false,
   });
+
+  useScrollRestoration(appRef);
 
   const closeTouchExpanded = () => {
     setIsTouchExpanded(false);
@@ -223,7 +227,7 @@ export default function Layout() {
   };
 
   return (
-    <motion.div className={`app ${current ? 'has-player' : ''}`} layoutScroll>
+    <motion.div ref={appRef} className={`app ${current ? 'has-player' : ''}`} layoutScroll>
       <aside
         className={`sidebar ${isTouchSidebar ? 'is-touch' : ''} ${isTouchExpanded ? 'is-touch-expanded' : ''}`}
         ref={sidebarRef}

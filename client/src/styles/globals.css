@@ -1199,6 +1199,12 @@ body.fullscreen-open .app {
   gap: 4px;
 }
 
+.popular-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 26px 0 10px;
+}
+
 .search-tracks-list.two-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;

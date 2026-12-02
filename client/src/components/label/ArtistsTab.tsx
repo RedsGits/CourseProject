@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import CreateArtistModal from './CreateArtistModal';
 import ArtistDetailModal from './ArtistDetailModal';
 import type { Artist, Track } from '../../types';
+import { resolveUploadUrl } from '../../utils/media';
 
 function countryName(code: string | null): string | null {
   if (!code) return null;
@@ -96,7 +97,7 @@ export default function ArtistsTab() {
                 >
                   <div className="library-card-cover">
                     <img
-                      src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+                      src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
                       alt={artist.name}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       onError={(e) => {

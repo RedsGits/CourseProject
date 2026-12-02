@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../store/auth';
+import { resolveUploadUrl } from '../utils/media';
 import type { Track } from '../types';
 
 interface Playlist {
@@ -113,7 +114,7 @@ export default function Library() {
             <div className="library-card-cover">
               {playlist.coverUrl ? (
                 <img 
-                  src={`http://localhost:5000/uploads/${playlist.coverUrl}`} 
+                  src={resolveUploadUrl(playlist.coverUrl) ?? '/Defcover.png'} 
                   alt={playlist.name} 
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />

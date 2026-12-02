@@ -28,11 +28,12 @@ const VALID_GENRES = new Set([
 ]);
 
 router.get('/', async (req, res) => {
-  const { artistId, labelId, genre } = req.query;
+  const { artistId, labelId, genre, explicit, limit, offset, sort } = req.query;
 
   const filters: Record<string, unknown> = {};
   if (labelId) filters.labelId = Number(labelId);
   if (genre) filters.genre = String(genre).toUpperCase();
+  if (explicit === '0' || explicit === 'false') filters.isExplicit = false;
   if (!labelId) filters.isPublished = true;
 
   let tracks;
@@ -46,6 +47,16 @@ router.get('/', async (req, res) => {
     tracks = all.filter((t) => trackIds.includes(t.id));
   } else {
     tracks = await db.orm.public.Track.where(filters).all();
+  }
+
+  if (sort === 'popular') {
+    tracks.sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0) || a.id - b.id);
+  }
+
+  const pageSize = Number(limit);
+  if (Number.isInteger(pageSize) && pageSize > 0) {
+    const start = Number.isInteger(Number(offset)) && Number(offset) > 0 ? Number(offset) : 0;
+    tracks = tracks.slice(start, start + Math.min(pageSize, 100));
   }
 
   res.json(await withArtistsBatch(tracks));

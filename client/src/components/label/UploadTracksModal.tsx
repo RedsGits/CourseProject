@@ -1,7 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { api } from '../../api/client';
-import type { Album, Genre, Artist } from '../../types';
-import ArtistSearchSelect from './ArtistSearchSelect';
+import type { Album, Genre } from '../../types';
 import ExplicitBadge from '../ExplicitBadge';
 
 const GENRES: Genre[] = [
@@ -31,11 +30,6 @@ export default function UploadTracksModal({ album, onClose, onSuccess }: Props) 
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState<string | null>(null);
-  const [artists, setArtists] = useState<Artist[]>([]);
-
-  useEffect(() => {
-    api.get<Artist[]>('/artists').then((r) => setArtists(r.data)).catch(console.error);
-  }, [])
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = Array.from(e.target.files ?? []);

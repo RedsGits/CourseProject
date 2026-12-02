@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../store/auth';
 import { useTheme, type Theme } from '../store/theme';
 import { resolveAvatarUrl } from '../utils/media';
+import { getExcludeExplicit, setExcludeExplicit } from '../utils/recommendationSettings';
 import type { User } from '../types';
 
 const ROLE_LABELS: Record<string, string> = {
@@ -46,6 +47,7 @@ export default function Profile() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+  const [excludeExplicit, setExcludeExplicitState] = useState(getExcludeExplicit);
 
   useEffect(() => {
     setName(user?.name ?? '');
@@ -352,6 +354,36 @@ export default function Profile() {
               </button>
             ))}
           </div>
+        </section>
+
+        <section className="account-card account-preferences">
+          <h2>Рекомендации</h2>
+
+          <div className="account-preference-row">
+            <div className="account-preference-text">
+              <div className="account-preference-title">Ненормативная лексика</div>
+              <p className="muted">
+                Скрывать explicit-треки из рекомендаций и раздела «Популярное».
+                В поиске, плейлистах и при обычном прослушивании они остаются доступны.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`account-preference-toggle ${excludeExplicit ? 'is-on' : ''}`}
+              aria-pressed={excludeExplicit}
+              onClick={() => {
+                const value = !excludeExplicit;
+                setExcludeExplicitState(value);
+                setExcludeExplicit(value);
+              }}
+            >
+              {excludeExplicit ? 'Скрыто' : 'Скрыть'}
+            </button>
+          </div>
+
+          <p className="account-preference-note">
+            Настройка применяется к рекомендациям на этом устройстве.
+          </p>
         </section>
       </div>
     </div>

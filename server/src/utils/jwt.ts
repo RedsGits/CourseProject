@@ -7,7 +7,13 @@ export interface JwtPayload {
   role: Role;
 }
 
-const SECRET = process.env.JWT_SECRET!;
+const SECRET = (() => {
+  const value = process.env.JWT_SECRET;
+  if (!value) {
+    throw new Error('JWT_SECRET is not set. Create server/.env from server/.env.example.');
+  }
+  return value;
+})();
 
 export function signToken(payload: JwtPayload): string {
   return jwt.sign(payload, SECRET, { expiresIn: '7d' });

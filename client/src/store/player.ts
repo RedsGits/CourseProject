@@ -25,6 +25,7 @@ interface PlayerState {
   setIsPlaying: (val: boolean) => void;
   togglePlay: () => void;
   updateQueue: (newQueue: Track[]) => void;
+  appendQueueTracks: (tracks: Track[], context?: string) => void;
   removeTrackFromQueue: (trackId: number) => void;
   toggleLyrics: () => void;
   setLyricsOpen: (v: boolean) => void;
@@ -167,6 +168,24 @@ export const usePlayer = create<PlayerState>((set, get) => ({
         currentIndex: newIdx 
       });
     }
+  },
+
+  appendQueueTracks: (tracks, context) => {
+    const { current, queue, originalQueue, shuffle, playbackContext } = get();
+    if (!current) return;
+    if (context && playbackContext !== context) return;
+
+    const existingIds = new Set(queue.map((track) => track.id));
+    const additions = tracks.filter((track) => !existingIds.has(track.id));
+    if (additions.length === 0) return;
+
+    const originalAdditions = [...additions];
+    const queueAdditions = shuffle ? shuffleArray(additions) : additions;
+
+    set({
+      queue: [...queue, ...queueAdditions],
+      originalQueue: [...originalQueue, ...originalAdditions],
+    });
   },
 
   removeTrackFromQueue: (trackId) => {

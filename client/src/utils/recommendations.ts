@@ -21,6 +21,14 @@ export function formatDailyDate(dateKey: string): string {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
+export function getClientTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function dailyHue(dateKey: string): number {
   let hash = 2166136261;
   for (let i = 0; i < dateKey.length; i++) {

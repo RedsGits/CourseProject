@@ -27,12 +27,6 @@ interface Props {
   onChange: () => void;
 }
 
-function formatTime(sec: number) {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
 export default function AlbumDetailModal({ albumId, onClose, onChange }: Props) {
   const [album, setAlbum] = useState<AlbumWithTracks | null>(null);
   const [loading, setLoading] = useState(true);

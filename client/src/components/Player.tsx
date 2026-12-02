@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../store/player';
 import { Link } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, API_BASE_URL } from '../api/client';
 import LikeButton from './LikeButton';
 import AddToPlaylistMenu from './AddToPlaylistMenu';
 import ExplicitBadge from './ExplicitBadge';
@@ -11,7 +11,7 @@ import LyricsPanel from './LyricsPanel';
 import QueuePanel from './QueuePanel';
 import type { LyricsResponse } from '../types';
 import KaraokeLyrics from './KaraokeLyrics';
-import { getArtistLine, getPrimaryArtistLink } from '../api/track';
+import { resolveUploadUrl } from '../utils/media';
 
 function formatTime(sec: number) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -99,9 +99,18 @@ function loadMuted(): boolean {
   return localStorage.getItem(MUTED_KEY) === 'true';
 }
 
+function isIOSDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 export default function Player() {
   const {current, next, prev, currentIndex, queue, fadeIn, shuffle, repeat, toggleShuffle, toggleRepeat, isPlaying, setIsPlaying, togglePlay, isLyricsOpen, toggleLyrics, setLyricsOpen, playAtIndex, removeTrackFromQueue} = usePlayer();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const mediaSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
 
   const [currentTime, setCurrentTime] = useState(0);
   const listenedTimeRef = useRef(0);
@@ -127,6 +136,33 @@ export default function Player() {
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const colorCacheRef = useRef<Record<string, string>>({});
   const [coverLayoutActive, setCoverLayoutActive] = useState(false);
+
+  const ensureIOSGain = (audio: HTMLAudioElement) => {
+    if (!isIOSDevice() || gainNodeRef.current) return;
+    const AudioContextCtor = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextCtor) return;
+
+    try {
+      const context = new AudioContextCtor();
+      const source = context.createMediaElementSource(audio);
+      const gain = context.createGain();
+      gain.gain.value = isMutedRef.current ? 0 : volumeRef.current;
+      source.connect(gain);
+      gain.connect(context.destination);
+      audioContextRef.current = context;
+      mediaSourceRef.current = source;
+      gainNodeRef.current = gain;
+    } catch (error) {
+      console.warn('Не удалось включить Web Audio для громкости:', error);
+    }
+  };
+
+  const prepareIOSVolume = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    ensureIOSGain(audio);
+    void audioContextRef.current?.resume().catch(() => {});
+  };
   const [isVolumeOpen, setIsVolumeOpen] = useState(false);
   const volumePopoverRef = useRef<HTMLDivElement>(null);
   const [isPlayerVolumeOpen, setIsPlayerVolumeOpen] = useState(false);
@@ -201,7 +237,7 @@ export default function Player() {
       const token = localStorage.getItem('token');
       if (!token) return;
 
-      const url = `http://localhost:5000/api/history/${entryId ?? session.trackId}`;
+      const url = `${API_BASE_URL}/history/${entryId ?? session.trackId}`;
       fetch(url, {
         method: entryId ? 'PATCH' : 'POST',
         headers: {
@@ -304,11 +340,18 @@ export default function Player() {
 
   const applyVolumeWithFade = (audio: HTMLAudioElement) => {
     const base = isMutedRef.current ? 0 : volumeRef.current;
+    const setOutputVolume = (value: number) => {
+      if (gainNodeRef.current) {
+        gainNodeRef.current.gain.value = value;
+      } else {
+        audio.volume = value;
+      }
+    };
     const d = audio.duration;
     const t = audio.currentTime;
 
     if (!d || !Number.isFinite(d) || d < FADE_DURATION * 2) {
-      audio.volume = base;
+      setOutputVolume(base);
       return;
     }
 
@@ -320,7 +363,7 @@ export default function Player() {
 
     const multiplier = Math.min(fadeInMultiplier, fadeOut);
 
-    audio.volume = base * multiplier;
+    setOutputVolume(base * multiplier);
   };
 
   useEffect(() => {
@@ -331,7 +374,6 @@ export default function Player() {
       const audio = audioRef.current;
       const now = performance.now();
       
-      const delta = Math.min(now - lastTickRef.current, 100);
       lastTickRef.current = now;
 
       if (audio && !isSeeking) {
@@ -430,7 +472,7 @@ export default function Player() {
 
   if (!current) return null;
 
-  const streamUrl = `http://localhost:5000/api/tracks/${current.id}/stream`;
+  const streamUrl = `${API_BASE_URL}/tracks/${current.id}/stream`;
   const allArtists = (() => {
     const primary = current.artists?.find((a) => a.role === 'PRIMARY');
     const featured = current.artists?.filter((a) => a.role === 'FEATURED') ?? [];
@@ -530,80 +572,10 @@ export default function Player() {
     setTimeout(() => setCoverLayoutActive(false), 500);
   };
 
-  const coverUrl = albumCover ? `http://localhost:5000/uploads/${albumCover}` : '/Defcover.png';
+  const coverUrl = resolveUploadUrl(albumCover) ?? '/Defcover.png';
 
   const hasSyncedLyrics = lyricsData?.hasSyncedLyrics ?? false;
-  const hasPlainLyrics = !!lyricsData?.lyrics;
-  const canShowLyrics = hasSyncedLyrics || hasPlainLyrics;
   const lyricsDisabled = lyricsLoading || (lyricsData !== null && !lyricsData.found);
-
-  const fullscreenProgress = fullscreenMode === 'lyrics' ? (
-    <div className="player-progress-row">
-      <span className="player-time">{formatTime(currentTime)}</span>
-      <input
-        type="range" min="0" max={duration || 0} step="any" value={currentTime}
-        onChange={handleSeekChange}
-        onMouseDown={() => setIsSeeking(true)}
-        onMouseUp={commitSeek}
-        onTouchStart={() => setIsSeeking(true)}
-        onTouchEnd={commitSeek}
-        onKeyDown={handleSeekKeyDown}
-        className="player-progress-slider"
-        style={{
-          background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${
-            duration ? (currentTime / duration) * 100 : 0
-          }%, var(--player-track) ${duration ? (currentTime / duration) * 100 : 0}%, var(--player-track) 100%)`,
-        }}
-      />
-      <span className="player-time">{formatTime(duration)}</span>
-    </div>
-  ) : (
-    <div className="fullscreen-progress">
-      <span className="time-left">{formatTime(currentTime)}</span>
-      <input
-        type="range" min="0" max={duration || 0} step="any" value={currentTime}
-        onChange={handleSeekChange}
-        onMouseDown={() => setIsSeeking(true)}
-        onMouseUp={commitSeek}
-        onTouchStart={() => setIsSeeking(true)}
-        onTouchEnd={commitSeek}
-        onKeyDown={handleSeekKeyDown}
-        className="player-progress-slider"
-        style={{
-          background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${
-            duration ? (currentTime / duration) * 100 : 0
-          }%, var(--player-track) ${duration ? (currentTime / duration) * 100 : 0}%, var(--player-track) 100%)`,
-        }}
-      />
-      <span className="time-right">{formatTime(duration)}</span>
-    </div>
-  );
-
-  const fullscreenControls = (
-    <div className="fullscreen-controls-row">
-      <LikeButton trackId={current.id} type="dislike" className="fullscreen-action-btn" />
-      <AddToPlaylistMenu trackId={current.id} className="fullscreen-action-btn" />
-      <button className={`fullscreen-action-btn ${shuffle ? 'is-active' : ''}`} onClick={toggleShuffle}><IconShuffle /></button>
-      <button className={`fullscreen-action-btn ${isPrevDisabled ? 'is-disabled' : ''}`} onClick={handlePrev} disabled={isPrevDisabled}><IconPrev /></button>
-      <button className="fullscreen-action-btn" onClick={next}><IconNext /></button>
-      <button className={`fullscreen-action-btn ${repeat !== 'off' ? 'is-active' : ''}`} onClick={toggleRepeat}>
-        <IconRepeat />
-        {repeat === 'one' && <span className="player-btn-badge">1</span>}
-      </button>
-      <button
-        className={`fullscreen-action-btn ${fullscreenMode === 'lyrics' ? 'is-active' : ''}`}
-        onClick={() => {
-          if (lyricsDisabled) return;
-          setFullscreenMode((m) => (m === 'cover' ? 'lyrics' : 'cover'));
-        }}
-        disabled={lyricsDisabled}
-        title={lyricsDisabled ? 'Текст недоступен' : 'Текст песни'}
-      >
-        <IconLyrics />
-      </button>
-      <LikeButton trackId={current.id} type="like" className="fullscreen-action-btn" />
-    </div>
-  );
 
   const fullScreenPlayer = (
     <motion.div
@@ -756,6 +728,8 @@ export default function Player() {
               <button
                 className={`fullscreen-action-btn ${isVolumeOpen ? 'is-active' : ''}`}
                 onClick={() => setIsVolumeOpen((v) => !v)}
+                onPointerDown={prepareIOSVolume}
+                onTouchStart={prepareIOSVolume}
                 title={isMuted ? 'Звук выключен' : 'Громкость'}
                 aria-label="Громкость"
               >
@@ -780,6 +754,8 @@ export default function Player() {
                         setVolume(Number(e.target.value));
                         setIsMuted(false);
                       }}
+                      onPointerDown={prepareIOSVolume}
+                      onTouchStart={prepareIOSVolume}
                       className="player-volume fullscreen-volume-slider"
                       style={{
                         background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${
@@ -882,6 +858,7 @@ export default function Player() {
             }
           }}
           onPlay={() => {
+            prepareIOSVolume();
             if (!isSwitchingTrackRef.current) setIsPlaying(true);
           }}
           onPause={() => {
@@ -1072,6 +1049,8 @@ export default function Player() {
                     setIsMuted(!isMuted);
                   }
                 }}
+                onPointerDown={prepareIOSVolume}
+                onTouchStart={prepareIOSVolume}
                 title={
                   isCompactPlayer
                     ? 'Громкость'
@@ -1093,6 +1072,8 @@ export default function Player() {
                   setVolume(Number(e.target.value));
                   setIsMuted(false);
                 }}
+                onPointerDown={prepareIOSVolume}
+                onTouchStart={prepareIOSVolume}
                 className="player-volume player-volume-inline"
                 style={{
                   background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${
@@ -1107,6 +1088,8 @@ export default function Player() {
                     type="button"
                     className="player-volume-mute"
                     onClick={() => setIsMuted((value) => !value)}
+                    onPointerDown={prepareIOSVolume}
+                    onTouchStart={prepareIOSVolume}
                     title={isMuted ? 'Включить звук' : 'Выключить звук'}
                   >
                     <IconVolume muted={isMuted} />
@@ -1121,6 +1104,8 @@ export default function Player() {
                       setVolume(Number(e.target.value));
                       setIsMuted(false);
                     }}
+                    onPointerDown={prepareIOSVolume}
+                    onTouchStart={prepareIOSVolume}
                     className="player-volume player-volume-popover-slider"
                     style={{
                       background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${

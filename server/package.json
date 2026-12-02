@@ -5,8 +5,10 @@
   "main": "index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js",
+    "build": "tsc --noEmit",
+    "start": "tsx src/index.ts",
+    "db:migrate": "prisma db migrate",
+    "db:status": "prisma migration status",
     "seed": "tsx src/prisma/seed.ts"
   },
   "keywords": [],
@@ -24,7 +26,8 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.4.0",
     "music-metadata": "^12.0.0",
-    "temporal-polyfill": "^1.0.5"
+    "temporal-polyfill": "^1.0.5",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@prisma/cli-engine": "^0.6.1",
@@ -36,7 +39,6 @@
     "@types/node": "^26.6.3",
     "prisma": "^8.0.0-rc.17",
     "ts-node-dev": "^2.0.0",
-    "tsx": "^4.23.15",
     "typescript": "^6.0.3"
   }
 }

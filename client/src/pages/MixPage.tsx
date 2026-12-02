@@ -5,6 +5,7 @@ import { usePlayer } from '../store/player';
 import TrackList from '../components/TrackList';
 import AlbumCard from '../components/AlbumCard';
 import { dailyPageGradient, mixMeta, pluralRu } from '../utils/recommendations';
+import { getRecommendationRequestParams } from '../utils/recommendationSettings';
 import type { MixPayload } from '../types';
 
 const IconPlay = () => (
@@ -44,7 +45,9 @@ export default function MixPage() {
     setLoading(true);
     setNotFound(false);
 
-    api.get<MixPayload>(`/recommendations/mix/${id}`)
+    api.get<MixPayload>(`/recommendations/mix/${id}`, {
+      params: getRecommendationRequestParams(),
+    })
       .then((res) => setMix(res.data))
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));

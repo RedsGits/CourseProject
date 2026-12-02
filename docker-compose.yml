@@ -1,15 +1,52 @@
 services:
   db:
     image: postgres:16
-    restart: always
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: music_user
-      POSTGRES_PASSWORD: music_pass
-      POSTGRES_DB: music_db
-    ports:
-      - "5433:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-music_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-music_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-music_db}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 5000
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Moscow}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-music_user}:${POSTGRES_PASSWORD:-music_pass}@db:5432/${POSTGRES_DB:-music_db}
+    volumes:
+      - ./server/uploads:/app/uploads
+    expose:
+      - "5000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+        VITE_UPLOADS_URL: /uploads
+    restart: unless-stopped
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      - backend
 
 volumes:
   pgdata:

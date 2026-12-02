@@ -1026,7 +1026,7 @@ img {
   }
 
   .account-identity {
-    grid-row: span 3;
+    grid-row: span 4;
   }
 
   .account-avatar-wrap {

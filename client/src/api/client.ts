@@ -1,7 +1,11 @@
 import axios from 'axios';
 
+const configuredBaseUrl = (import.meta.env.VITE_API_URL ?? '').trim();
+
+export const API_BASE_URL = (configuredBaseUrl || '/api').replace(/\/+$/, '');
+
 export const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },

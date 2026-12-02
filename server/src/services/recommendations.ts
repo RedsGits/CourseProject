@@ -3,9 +3,39 @@ import { withArtistsBatch } from '../utils/track';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HISTORY_WINDOW_DAYS = 240;
+const DEFAULT_TIME_ZONE = (process.env.APP_TIMEZONE ?? 'Europe/Moscow').trim() || 'Europe/Moscow';
+const DATE_KEY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function dateKeyFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = DATE_KEY_FORMATTERS.get(timeZone);
+  if (cached) return cached;
+
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('sv-SE', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+  } catch (error) {
+    console.warn(`Неизвестная таймзона "${timeZone}", используем UTC`, error);
+    formatter = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+  }
+
+  DATE_KEY_FORMATTERS.set(timeZone, formatter);
+  return formatter;
+}
 const DAILY_TRACK_LIMIT = 30;
 const MAX_TRACKS_PER_ARTIST = 2;
 const MAX_TRACKS_PER_ALBUM = 3;
+const MAX_ALBUMS_PER_ARTIST = 3;
+const MAX_DAILY_TRACKS_PER_PLAYLIST = 2;
 const FAMILIAR_SHARE = 0.3;
 const DAILY_JITTER = 2.5;
 
@@ -16,7 +46,7 @@ const W = {
   skip: -2,
   like: 6,
   dislike: -7,
-  playlist: 2,
+  playlist: 1,
   preferredGenre: 8,
 };
 
@@ -124,6 +154,7 @@ interface InternalProfile extends RecommendationProfile {
   trackMap: Map<number, any>;
   primaryArtist: Map<number, number>;
   trackArtists: Map<number, number[]>;
+  trackPlaylists: Map<number, number[]>;
   albumArtists: Map<number, Array<{ id: number; name: string; role: string; order: number }>>;
 }
 
@@ -179,8 +210,10 @@ function toMillis(value: unknown): number {
   return new Date(value as string).getTime();
 }
 
-function localDateKey(date = new Date()): string {
-  return date.toLocaleDateString('sv-SE');
+function localDateKey(date = new Date(), requestedTimeZone?: string): string {
+  const requested = requestedTimeZone?.trim() ?? '';
+  const timeZone = requested && requested.length <= 64 ? requested : DEFAULT_TIME_ZONE;
+  return dateKeyFormatter(timeZone).format(date);
 }
 
 function jitter(seed: number, id: number): number {
@@ -216,7 +249,7 @@ function listenWeight(listenedSeconds: number, duration: number, completed: bool
   return W.skip;
 }
 
-async function loadProfile(userId: number): Promise<InternalProfile> {
+async function loadProfile(userId: number, excludeExplicit = false): Promise<InternalProfile> {
   const [allTracks, artists, links, albumRows, albumLinks, history, reactions, playlists, preferences] = await Promise.all([
     db.orm.public.Track.all(),
     db.orm.public.Artist.all(),
@@ -233,8 +266,16 @@ async function loadProfile(userId: number): Promise<InternalProfile> {
   const playlistLinks = playlistIds.size
     ? (await db.orm.public.PlaylistTrack.all()).filter((link) => playlistIds.has(link.playlistId))
     : [];
+  const trackPlaylists = new Map<number, number[]>();
+  for (const link of playlistLinks) {
+    const ids = trackPlaylists.get(link.trackId) ?? [];
+    if (!ids.includes(link.playlistId)) ids.push(link.playlistId);
+    trackPlaylists.set(link.trackId, ids);
+  }
 
-  const tracks = allTracks.filter((track) => track.isPublished);
+  const tracks = allTracks.filter(
+    (track) => track.isPublished && (!excludeExplicit || !track.isExplicit),
+  );
   const albums = albumRows.filter((album) => album.isPublished);
   const trackMap = new Map<number, any>(tracks.map((track) => [track.id, track]));
   const artistMap = new Map<number, any>(artists.map((artist) => [artist.id, artist]));
@@ -290,7 +331,6 @@ async function loadProfile(userId: number): Promise<InternalProfile> {
     const decay = recencyDecay(entry.listenedAt);
     if (decay <= 0) continue;
 
-    // Старые записи до появления listenedSeconds не считаем скипами.
     const baseWeight =
       listened === 0 && !entry.completed
         ? 0
@@ -380,6 +420,7 @@ async function loadProfile(userId: number): Promise<InternalProfile> {
     trackMap,
     primaryArtist,
     trackArtists,
+    trackPlaylists,
     albumArtists,
   };
 }
@@ -395,8 +436,7 @@ function publicProfile(profile: InternalProfile): RecommendationProfile {
 }
 
 function scoreTrack(profile: InternalProfile, track: any): number {
-  const genreScore = profile.genreScores.get(track.genre) ?? 0;
-  const artistId = profile.primaryArtist.get(track.id);
+  const genreScore = profile.genreScores.get(track.genre) ?? 0;  const artistId = profile.primaryArtist.get(track.id);
   const artistScore = artistId !== undefined ? profile.artistScores.get(artistId) ?? 0 : 0;
   const popularity = Math.log1p(track.playCount ?? 0);
   return genreScore + artistScore * 0.7 + popularity * 0.6;
@@ -451,9 +491,17 @@ function buildDaily(profile: InternalProfile, count: number, dateKey: string): a
   const selectedIds = new Set<number>();
   const artistCounts = new Map<number, number>();
   const albumCounts = new Map<number, number>();
+  const compositionKeys = new Set<string>();
+  const playlistCounts = new Map<number, number>();
 
   const canAdd = (track: any) => {
     if (selectedIds.has(track.id)) return false;
+    if (compositionKeys.has(trackCompositionKey(profile, track))) return false;
+    for (const playlistId of profile.trackPlaylists.get(track.id) ?? []) {
+      if ((playlistCounts.get(playlistId) ?? 0) >= MAX_DAILY_TRACKS_PER_PLAYLIST) {
+        return false;
+      }
+    }
     if (
       track.albumId !== undefined &&
       (albumCounts.get(track.albumId) ?? 0) >= MAX_TRACKS_PER_ALBUM
@@ -470,7 +518,11 @@ function buildDaily(profile: InternalProfile, count: number, dateKey: string): a
 
   const add = (track: any) => {
     selectedIds.add(track.id);
+    compositionKeys.add(trackCompositionKey(profile, track));
     selected.push(track);
+    for (const playlistId of profile.trackPlaylists.get(track.id) ?? []) {
+      playlistCounts.set(playlistId, (playlistCounts.get(playlistId) ?? 0) + 1);
+    }
     if (track.albumId !== undefined) {
       albumCounts.set(track.albumId, (albumCounts.get(track.albumId) ?? 0) + 1);
     }
@@ -479,7 +531,6 @@ function buildDaily(profile: InternalProfile, count: number, dateKey: string): a
     }
   };
 
-  // 1. Знакомые треки — не больше 30% плейлиста.
   const familiarTarget = Math.round(count * FAMILIAR_SHARE);
   const familiar = all.filter(isFamiliar);
   for (const track of rankDaily(profile, familiar, seed + 101, familiarTarget)) {
@@ -487,7 +538,6 @@ function buildDaily(profile: InternalProfile, count: number, dateKey: string): a
     if (canAdd(track)) add(track);
   }
 
-  // 2. Новые треки — с квотами по жанрам: 50% топ-жанр, 25% второй, 25% остальное.
   const remaining = count - selected.length;
   const fresh = all.filter((track) => !isFamiliar(track));
   const topGenres = profile.topGenres.map((item) => item.genre);
@@ -530,7 +580,6 @@ function buildDaily(profile: InternalProfile, count: number, dateKey: string): a
     }
   }
 
-  // 3. Добиваем остаток, если в каком-то жанре не хватило треков.
   if (selected.length < count) {
     for (const track of rankDaily(profile, fresh, seed + 301, count - selected.length)) {
       if (selected.length >= count) break;
@@ -539,7 +588,11 @@ function buildDaily(profile: InternalProfile, count: number, dateKey: string): a
   }
 
   if (selected.length < count) {
-    for (const track of rankDaily(profile, all, seed + 401, count - selected.length)) {
+    const fallbackTracks = [...all].sort((a, b) => {
+      const diff = dailyScore(profile, b, seed + 401) - dailyScore(profile, a, seed + 401);
+      return diff !== 0 ? diff : a.id - b.id;
+    });
+    for (const track of fallbackTracks) {
       if (selected.length >= count) break;
       if (canAdd(track)) add(track);
     }
@@ -572,7 +625,16 @@ function buildGenreTracks(profile: InternalProfile, genre: string, count: number
   );
   const fresh = candidates.filter((track) => !profile.played.has(track.id));
   const pool = fresh.length >= 5 ? fresh : candidates;
-  return sortByScore(profile, pool, seed).slice(0, count);
+  const result: any[] = [];
+  const compositionKeys = new Set<string>();
+  for (const track of sortByScore(profile, pool, seed)) {
+    const key = trackCompositionKey(profile, track);
+    if (compositionKeys.has(key)) continue;
+    compositionKeys.add(key);
+    result.push(track);
+    if (result.length >= count) break;
+  }
+  return result;
 }
 
 async function enrichTracks(tracks: any[]): Promise<any[]> {
@@ -591,6 +653,34 @@ function albumTracks(profile: InternalProfile, albumId: number): any[] {
   return profile.tracks.filter((track) => track.albumId === albumId);
 }
 
+function normalizeBaseTitle(title: string): string {
+  return String(title)
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/\s*[\(\[]\s*[^)\]]*(?:remix|rmx|rework|vip|edit|bootleg|flip|mix|version)[^)\]]*[\)\]]/gi, '')
+    .replace(/\s*[\(\[]\s*(?:ft\.?|feat\.?)[^)\]]*[\)\]]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function albumPrimaryArtistId(profile: InternalProfile, album: any): number | null {
+  const links = profile.albumArtists.get(album.id) ?? [];
+  const primary = links.find((artist) => artist.role === 'PRIMARY');
+  return primary?.id ?? links[0]?.id ?? null;
+}
+
+function albumCompositionKey(profile: InternalProfile, album: any): string {
+  return `${albumPrimaryArtistId(profile, album) ?? 'unknown'}|${normalizeBaseTitle(album.title)}`;
+}
+
+function trackCompositionKey(profile: InternalProfile, track: any): string {
+  const artistId =
+    profile.primaryArtist.get(track.id) ??
+    profile.trackArtists.get(track.id)?.[0] ??
+    'unknown';
+  return `${artistId}|${normalizeBaseTitle(track.title)}`;
+}
+
 function albumAffinity(profile: InternalProfile, album: any): number {
   const tracks = albumTracks(profile, album.id).filter((track) => !profile.disliked.has(track.id));
   if (tracks.length === 0) return Number.NEGATIVE_INFINITY;
@@ -602,23 +692,78 @@ function albumAffinity(profile: InternalProfile, album: any): number {
   return top + popularity * 0.5 + fresh * 0.8;
 }
 
+function discoveryAlbumScore(profile: InternalProfile, album: any): number {
+  const tracks = albumTracks(profile, album.id).filter((track) => !profile.disliked.has(track.id));
+  if (tracks.length === 0) return Number.NEGATIVE_INFINITY;
+
+  const unheard = tracks.filter(
+    (track) => !profile.played.has(track.id) && !profile.liked.has(track.id),
+  ).length;
+  const unheardRatio = unheard / tracks.length;
+
+  const createdAt = toMillis(album.createdAt);
+  const ageDays = Number.isFinite(createdAt)
+    ? (Date.now() - createdAt) / DAY_MS
+    : Number.POSITIVE_INFINITY;
+
+  let freshness = 0;
+  if (ageDays <= 7) freshness = 6;
+  else if (ageDays <= 14) freshness = 2;
+  else if (ageDays <= 30) freshness = -3;
+  else if (ageDays <= 90) freshness = -4;
+  else if (ageDays > 240) freshness = -6;
+
+  return albumAffinity(profile, album) + freshness + unheardRatio * 2;
+}
+
+function pickAlbums(
+  profile: InternalProfile,
+  albums: any[],
+  used: Set<number>,
+  limit: number,
+  compare: (a: any, b: any) => number,
+): any[] {
+  const picked: any[] = [];
+  const artistCounts = new Map<number, number>();
+  const compositionKeys = new Set<string>();
+
+  for (const album of [...albums].filter((item) => !used.has(item.id)).sort(compare)) {
+    const compositionKey = albumCompositionKey(profile, album);
+    if (compositionKeys.has(compositionKey)) continue;
+
+    const artistIds = (profile.albumArtists.get(album.id) ?? []).map((artist) => artist.id);
+    if (artistIds.some((artistId) => (artistCounts.get(artistId) ?? 0) >= MAX_ALBUMS_PER_ARTIST)) {
+      continue;
+    }
+
+    picked.push(album);
+    used.add(album.id);
+    for (const sibling of profile.albums) {
+      if (albumCompositionKey(profile, sibling) === compositionKey) {
+        used.add(sibling.id);
+      }
+    }
+    compositionKeys.add(compositionKey);
+    for (const artistId of artistIds) {
+      artistCounts.set(artistId, (artistCounts.get(artistId) ?? 0) + 1);
+    }
+    if (picked.length >= limit) break;
+  }
+
+  return picked.map((album) => albumSummary(profile, album));
+}
+
 function takeAlbums(
   profile: InternalProfile,
   albums: any[],
   used: Set<number>,
   limit: number,
+  score: (profile: InternalProfile, album: any) => number = albumAffinity,
 ): any[] {
-  return [...albums]
-    .filter((album) => !used.has(album.id))
-    .sort((a, b) => {
-      const diff = albumAffinity(profile, b) - albumAffinity(profile, a);
-      return diff !== 0 ? diff : a.id - b.id;
-    })
-    .slice(0, limit)
-    .map((album) => {
-      used.add(album.id);
-      return albumSummary(profile, album);
-    });
+  return pickAlbums(profile, albums, used, limit, (a, b) => {
+    const diff = score(profile, b) - score(profile, a);
+    return diff !== 0 ? diff : a.id - b.id;
+  });
 }
 
 function buildAlbumForYou(profile: InternalProfile, used: Set<number>, limit: number): any[] {
@@ -647,7 +792,7 @@ function buildAlbumForYou(profile: InternalProfile, used: Set<number>, limit: nu
 }
 
 function buildAlbumFavoriteArtists(profile: InternalProfile, used: Set<number>, limit: number): any[] {
-  const topArtistIds = new Set(profile.topArtists.slice(0, 5).map((artist) => artist.id));
+  const topArtistIds = new Set(profile.topArtists.slice(0, 10).map((artist) => artist.id));
   if (topArtistIds.size === 0) return [];
 
   const albumArtistScore = (album: any) =>
@@ -664,16 +809,10 @@ function buildAlbumFavoriteArtists(profile: InternalProfile, used: Set<number>, 
     return (profile.albumArtists.get(album.id) ?? []).some((link) => topArtistIds.has(link.id));
   });
 
-  return [...candidates]
-    .sort((a, b) => {
-      const diff = albumArtistScore(b) - albumArtistScore(a);
-      return diff !== 0 ? diff : albumAffinity(profile, b) - albumAffinity(profile, a);
-    })
-    .slice(0, limit)
-    .map((album) => {
-      used.add(album.id);
-      return albumSummary(profile, album);
-    });
+  return pickAlbums(profile, candidates, used, limit, (a, b) => {
+    const diff = albumArtistScore(b) - albumArtistScore(a);
+    return diff !== 0 ? diff : albumAffinity(profile, b) - albumAffinity(profile, a);
+  });
 }
 
 function buildAlbumDiscovery(profile: InternalProfile, used: Set<number>, limit: number): any[] {
@@ -693,7 +832,13 @@ function buildAlbumDiscovery(profile: InternalProfile, used: Set<number>, limit:
     (album) => !used.has(album.id) && albumTracks(profile, album.id).length > 0,
   );
 
-  return takeAlbums(profile, candidates.length > 0 ? candidates : fallback, used, limit);
+  return takeAlbums(
+    profile,
+    candidates.length > 0 ? candidates : fallback,
+    used,
+    limit,
+    discoveryAlbumScore,
+  );
 }
 
 function buildFavoriteArtistCards(
@@ -736,9 +881,13 @@ function buildFavoriteArtistCards(
   return cards;
 }
 
-export async function getHomeRecommendations(userId: number): Promise<HomeRecommendations> {
-  const profile = await loadProfile(userId);
-  const dateKey = localDateKey();
+export async function getHomeRecommendations(
+  userId: number,
+  timeZone?: string,
+  excludeExplicit = false,
+): Promise<HomeRecommendations> {
+  const profile = await loadProfile(userId, excludeExplicit);
+  const dateKey = localDateKey(new Date(), timeZone);
   const hasData = profile.hasData;
 
   const dailyTracks = hasData ? buildDaily(profile, DAILY_TRACK_LIMIT, dateKey) : [];
@@ -750,18 +899,18 @@ export async function getHomeRecommendations(userId: number): Promise<HomeRecomm
   if (hasData) {
     const used = new Set<number>();
 
-    const forYou = buildAlbumForYou(profile, used, 6);
+    const forYou = buildAlbumForYou(profile, used, 10);
     if (forYou.length > 0) {
       sections.push({ id: 'for-you', albums: forYou });
     }
 
-    const favoriteAlbums = buildAlbumFavoriteArtists(profile, used, 6);
+    const favoriteAlbums = buildAlbumFavoriteArtists(profile, used, 10);
     if (favoriteAlbums.length > 0) {
       sections.push({ id: 'favorite-artists', albums: favoriteAlbums });
     }
 
     const related = relatedGenresFor(profile);
-    const discovery = buildAlbumDiscovery(profile, used, 6);
+    const discovery = buildAlbumDiscovery(profile, used, 10);
     if (discovery.length > 0) {
       sections.push({ id: 'discover', genres: related, albums: discovery });
     }
@@ -792,9 +941,14 @@ export async function getRecommendationProfile(userId: number): Promise<Recommen
   return publicProfile(profile);
 }
 
-export async function getMix(userId: number, mixId: string): Promise<MixPayload | null> {
-  const profile = await loadProfile(userId);
-  const dateKey = localDateKey();
+export async function getMix(
+  userId: number,
+  mixId: string,
+  timeZone?: string,
+  excludeExplicit = false,
+): Promise<MixPayload | null> {
+  const profile = await loadProfile(userId, excludeExplicit);
+  const dateKey = localDateKey(new Date(), timeZone);
 
   let payload: MixPayload | null = null;
 

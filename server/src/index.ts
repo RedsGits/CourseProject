@@ -1,4 +1,4 @@
-import 'temporal-polyfill/global'
+import 'temporal-polyfill/global';
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
@@ -16,13 +16,32 @@ import path from 'path';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
+const HOST = process.env.HOST || '0.0.0.0';
 
-app.use(cors());
-app.use(express.json());
-app.use('/uploads', (req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  next();
-}, express.static(path.join(__dirname, '../uploads')));
+const allowedOrigins = (process.env.CORS_ORIGIN ?? '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowAllOrigins = allowedOrigins.includes('*');
+
+app.disable('x-powered-by');
+app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
+
+app.use(
+  cors({
+    origin: allowAllOrigins ? true : allowedOrigins.length > 0 ? allowedOrigins : false,
+    credentials: true,
+  }),
+);
+app.use(express.json({ limit: process.env.JSON_LIMIT || '10mb' }));
+
+app.use(
+  '/uploads',
+  express.static(path.join(__dirname, '../uploads'), {
+    maxAge: process.env.NODE_ENV === 'production' ? '7d' : 0,
+    fallthrough: false,
+  }),
+);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -39,6 +58,6 @@ app.use('/api/reactions', reactionRoutes);
 app.use('/api/albums', albumRoutes);
 app.use('/api/recommendations', recommendationRoutes);
 
-app.listen(PORT, () => {
-  console.log(`Сервер работает на http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`API listening on ${HOST}:${PORT}`);
 });

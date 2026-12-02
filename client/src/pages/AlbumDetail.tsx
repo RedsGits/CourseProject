@@ -4,9 +4,10 @@ import { api } from '../api/client';
 import { usePlayer } from '../store/player';
 import LikeButton from '../components/LikeButton';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
-import type { Album, Track, TrackArtistInfo } from '../types';
+import type { Album, Track } from '../types';
 import { formatAlbumType } from '../api/format'
 import ExplicitBadge from '../components/ExplicitBadge';
+import { resolveUploadUrl } from '../utils/media';
 import PlayingBars from '../components/PlayingBars';
 import { FastAverageColor } from 'fast-average-color';
 
@@ -99,7 +100,7 @@ export default function AlbumDetailPage() {
           {album.coverUrl ? (
             <img 
                 ref={imgRef}
-                src={`http://localhost:5000/uploads/${album.coverUrl}`} 
+                src={resolveUploadUrl(album.coverUrl) ?? '/Defcover.png'} 
                 alt={album.title} 
                 className="playlist-cover-img" 
                 crossOrigin="anonymous"
@@ -196,7 +197,7 @@ export default function AlbumDetailPage() {
           <div className="cover-fullscreen-content" onClick={(e) => e.stopPropagation()}>
             {album.coverUrl ? (
               <img
-                src={`http://localhost:5000/uploads/${album.coverUrl}`}
+                src={resolveUploadUrl(album.coverUrl) ?? '/Defcover.png'}
                 alt={album.title}
                 className="cover-fullscreen-img"
               />

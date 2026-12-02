@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { api } from '../../api/client';
 import type { Artist } from '../../types';
 import { useAuth } from '../../store/auth';
+import { resolveUploadUrl } from '../../utils/media';
 
 interface Props {
   artistId: number;
@@ -153,7 +154,7 @@ export default function ArtistDetailModal({ artistId, canEdit, canDelete, onClos
               <div
                 className="artist-detail-banner"
                 style={{
-                  backgroundImage: `url(http://localhost:5000/uploads/${artist.bannerUrl})`,
+                  backgroundImage: `url(${resolveUploadUrl(artist.bannerUrl) ?? ''})`,
                 }}
               />
             )}
@@ -165,7 +166,7 @@ export default function ArtistDetailModal({ artistId, canEdit, canDelete, onClos
                 title={canEdit && !isAdmin ? 'Изменить аватар' : undefined}
               >
                 <img
-                  src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+                  src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
                   alt={artist.name}
                   className="artist-detail-avatar"
                   onError={(e) => {

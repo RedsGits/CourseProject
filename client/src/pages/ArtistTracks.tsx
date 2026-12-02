@@ -32,7 +32,7 @@ export default function ArtistTracks() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
   
-  const { setTrack, current, isPlaying, togglePlay, playbackContext } = usePlayer();
+  const { setTrack, current, isPlaying, togglePlay } = usePlayer();
   const contextId = `artist-tracks-${id}`;
 
   useEffect(() => {

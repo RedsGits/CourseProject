@@ -10,9 +10,15 @@ import {
 const router = Router();
 router.use(authenticate);
 
+function shouldExcludeExplicit(value: unknown): boolean {
+  return value === '0' || value === 'false';
+}
+
 router.get('/', async (req: AuthRequest, res) => {
   try {
-    const recommendations = await getHomeRecommendations(req.user!.id);
+    const timeZone = typeof req.query.tz === 'string' ? req.query.tz : undefined;
+    const excludeExplicit = shouldExcludeExplicit(req.query.explicit);
+    const recommendations = await getHomeRecommendations(req.user!.id, timeZone, excludeExplicit);
     res.json(recommendations);
   } catch (err) {
     console.error('Ошибка рекомендаций:', err);
@@ -43,8 +49,10 @@ router.put('/genres', async (req: AuthRequest, res) => {
 
 router.get('/mix/:id', async (req: AuthRequest, res) => {
   try {
-    const mix = await getMix(req.user!.id, String(req.params.id));
-    if (!mix) return res.status(404).json({ error: 'Подборка не найдена' });
+    const timeZone = typeof req.query.tz === 'string' ? req.query.tz : undefined;
+    const excludeExplicit = shouldExcludeExplicit(req.query.explicit);
+    const mix = await getMix(req.user!.id, String(req.params.id), timeZone, excludeExplicit);
+    if (!mix) return res.status(404).json({ error: 'Микс не найден' });
     res.json(mix);
   } catch (err) {
     console.error('Ошибка подборки:', err);

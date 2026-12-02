@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../api/client';
-import type { User, Track, Album } from '../../types';
+import type { Track, Album } from '../../types';
 
 interface Label {
   id: number;

@@ -56,6 +56,59 @@ async function withAlbumArtists<T extends { id: number }>(album: T) {
   return { ...album, artists };
 }
 
+interface AlbumArtistLink {
+  albumId: number;
+  artistId: number;
+  role: string;
+  order: number;
+}
+
+function albumArtistsFromLinks(
+  links: AlbumArtistLink[],
+  artistMap: Map<number, { id: number; name: string }>,
+): AlbumArtistInfo[] {
+  return links
+    .map((link) => {
+      const artist = artistMap.get(link.artistId);
+      if (!artist) return null;
+      return {
+        id: artist.id,
+        name: artist.name,
+        role: link.role as 'PRIMARY' | 'FEATURED',
+        order: link.order,
+      };
+    })
+    .filter((artist): artist is AlbumArtistInfo => artist !== null)
+    .sort((a, b) => {
+      if (a.role !== b.role) return a.role === 'PRIMARY' ? -1 : 1;
+      return a.order - b.order;
+    });
+}
+
+async function withAlbumArtistsBatch<T extends { id: number }>(albums: T[]) {
+  if (albums.length === 0) return [];
+
+  const albumIds = new Set(albums.map((album) => album.id));
+  const [links, allArtists] = await Promise.all([
+    db.orm.public.AlbumArtist.all(),
+    db.orm.public.Artist.all(),
+  ]);
+  const artistMap = new Map(allArtists.map((artist) => [artist.id, artist]));
+  const linksByAlbum = new Map<number, AlbumArtistLink[]>();
+
+  for (const link of links) {
+    if (!albumIds.has(link.albumId)) continue;
+    const list = linksByAlbum.get(link.albumId) ?? [];
+    list.push(link);
+    linksByAlbum.set(link.albumId, list);
+  }
+
+  return albums.map((album) => ({
+    ...album,
+    artists: albumArtistsFromLinks(linksByAlbum.get(album.id) ?? [], artistMap),
+  }));
+}
+
 router.get('/', async (req, res) => {
   const { artistId, labelId } = req.query;
 
@@ -76,7 +129,7 @@ router.get('/', async (req, res) => {
     albums = await db.orm.public.Album.where(filters).all();
   }
 
-  res.json(await Promise.all(albums.map(withAlbumArtists)));
+  res.json(await withAlbumArtistsBatch(albums));
 });
 
 router.get('/:id', async (req, res) => {

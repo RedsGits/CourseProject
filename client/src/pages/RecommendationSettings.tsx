@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import TrackList from '../components/TrackList';
 import { GENRE_ORDER, genreLabel } from '../utils/genres';
+import { resolveUploadUrl } from '../utils/media';
 import type {
   Genre,
   HistoryFeedItem,
@@ -245,7 +246,7 @@ export default function RecommendationSettings() {
             {profile.topArtists.slice(0, 6).map((artist) => (
               <Link key={artist.id} to={`/artist/${artist.id}`} className="rec-artist">
                 <img
-                  src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+                  src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
                   alt={artist.name}
                   className="rec-artist-avatar"
                   onError={(e) => {

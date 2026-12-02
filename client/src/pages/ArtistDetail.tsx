@@ -9,6 +9,7 @@ import TrackCover from '../components/TrackCover';
 import ExplicitBadge from '../components/ExplicitBadge';
 import PlayingBars from '../components/PlayingBars';
 import { formatAlbumType } from '../api/format';
+import { resolveUploadUrl } from '../utils/media';
 import PlaylistCard from '../components/PlaylistCard';
 
 
@@ -92,7 +93,7 @@ export default function ArtistDetail() {
   const country = countryName(artist.countryCode);
   const bannerStyle = artist.bannerUrl
     ? {
-        backgroundImage: `linear-gradient(to bottom, rgba(0,0,0,0.3) 0%, var(--bg) 90%), url(http://localhost:5000/uploads/${artist.bannerUrl})`,
+        backgroundImage: `linear-gradient(to bottom, rgba(0,0,0,0.3) 0%, var(--bg) 90%), url(${resolveUploadUrl(artist.bannerUrl) ?? ''})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }
@@ -105,7 +106,7 @@ export default function ArtistDetail() {
       <header className="playlist-header" style={{ position: 'relative', zIndex: 1 }}>
         <div className="playlist-cover-large playlist-cover-interactive" onClick={() => setIsImageOpen(true)}>
           <img
-            src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+            src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
             alt={artist.name}
             className="playlist-cover-img"
             onError={(e) => {
@@ -240,7 +241,7 @@ export default function ArtistDetail() {
                   <div className="library-card-cover">
                     {album.coverUrl ? (
                       <img
-                        src={`http://localhost:5000/uploads/${album.coverUrl}`}
+                        src={resolveUploadUrl(album.coverUrl) ?? '/Defcover.png'}
                         alt={album.title}
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       />
@@ -278,7 +279,7 @@ export default function ArtistDetail() {
         <div className="cover-fullscreen-modal" onClick={() => setIsImageOpen(false)}>
           <div className="cover-fullscreen-content" onClick={(e) => e.stopPropagation()}>
             <img
-              src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+              src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
               alt={artist.name}
               className="cover-fullscreen-img"
               onError={(e) => {
@@ -304,7 +305,7 @@ export default function ArtistDetail() {
 
             <div className="bio-modal-header">
               <img
-                src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+                src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
                 alt={artist.name}
                 className="bio-modal-avatar"
                 onError={(e) => {

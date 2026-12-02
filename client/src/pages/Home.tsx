@@ -8,6 +8,8 @@ import TrackList from '../components/TrackList';
 import AlbumCard from '../components/AlbumCard';
 import { genreLabel, genreGradient } from '../utils/genres';
 import { formatDailyDate, dailyGradient, pluralRu } from '../utils/recommendations';
+import { getRecommendationRequestParams, getExcludeExplicit } from '../utils/recommendationSettings';
+import { resolveUploadUrl } from '../utils/media';
 import type {
   Album,
   AlbumSection,
@@ -48,16 +50,20 @@ export default function Home() {
 
   useEffect(() => {
     Promise.all([
-      api.get<HomeRecommendations>('/recommendations'),
+      api.get<HomeRecommendations>('/recommendations', {
+        params: getRecommendationRequestParams(),
+      }),
       api.get<Album[]>('/albums'),
-      api.get<Track[]>('/tracks'),
+      api.get<Track[]>('/tracks', {
+        params: { explicit: getExcludeExplicit() ? 0 : 1 },
+      }),
     ])
       .then(([recommendationsRes, albumsRes, tracksRes]) => {
         setRecommendations(recommendationsRes.data);
         setAlbums(
           [...albumsRes.data]
             .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-            .slice(0, 5),
+            .slice(0, 10),
         );
         setPopular(
           [...tracksRes.data]
@@ -154,7 +160,7 @@ export default function Home() {
                 <div className="rec-fav-avatar-wrap">
                   <Link to={`/artist/${artist.id}`} className="rec-fav-avatar-link">
                     <img
-                      src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+                      src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
                       alt={artist.name}
                       className="rec-fav-avatar"
                       onError={(e) => {

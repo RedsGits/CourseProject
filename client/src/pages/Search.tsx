@@ -11,6 +11,7 @@ import PlayingBars from '../components/PlayingBars';
 import BrandLogo from '../components/BrandLogo';
 import AlbumCard from '../components/AlbumCard';
 import PlaylistCard from '../components/PlaylistCard';
+import { resolveUploadUrl } from '../utils/media';
 
 interface Playlist {
   id: number;
@@ -311,7 +312,7 @@ export default function Search() {
                           <Link key={artist.id} to={`/artist/${artist.id}`} className="library-card artist-card">
                             <div className="library-card-cover">
                               <img
-                                src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+                                src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
                                 alt={artist.name}
                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                 onError={(e) => { if (!e.currentTarget.src.includes('Defpfp')) e.currentTarget.src = '/Defpfp.png'; }}
@@ -349,7 +350,7 @@ export default function Search() {
                       <Link key={artist.id} to={`/artist/${artist.id}`} className="library-card artist-card">
                         <div className="library-card-cover">
                           <img
-                            src={artist.imageUrl ? `http://localhost:5000/uploads/${artist.imageUrl}` : '/Defpfp.png'}
+                            src={resolveUploadUrl(artist.imageUrl) ?? '/Defpfp.png'}
                             alt={artist.name}
                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             onError={(e) => { if (!e.currentTarget.src.includes('Defpfp')) e.currentTarget.src = '/Defpfp.png'; }}
