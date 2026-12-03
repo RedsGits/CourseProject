@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../store/auth';
 import BrandLogo from '../components/BrandLogo';
@@ -9,6 +9,7 @@ import ArtistsTab from '../components/label/ArtistsTab';
 import AdminTab from '../components/label/AdminTab';
 import EditTrackModal from '../components/label/EditTrackModal';
 import KaraokeEditorModal from '../components/label/KaraokeEditorModal';
+import { GENRE_ORDER, genreLabel } from '../utils/genres';
 import type { Track } from '../types';
 
 type Tab = 'tracks' | 'albums' | 'artists' | 'admin';
@@ -21,6 +22,11 @@ function TracksTab() {
   const [fetchingId, setFetchingId] = useState<number | null>(null);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [karaokeTrack, setKaraokeTrack] = useState<Track | null>(null);
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'title' | 'artist' | 'plays-desc' | 'plays-asc'>('title');
+  const [lyricsFilter, setLyricsFilter] = useState<'all' | 'with' | 'without'>('all');
+  const [karaokeFilter, setKaraokeFilter] = useState<'all' | 'with' | 'without'>('all');
+  const [genreFilter, setGenreFilter] = useState('all');
 
   const loadTracks = async () => {
     setLoading(true);
@@ -39,6 +45,59 @@ function TracksTab() {
   useEffect(() => {
     loadTracks();
   }, [user]);
+
+  const primaryArtistName = (track: Track) =>
+    track.artists?.find((artist) => artist.role === 'PRIMARY')?.name ??
+    track.artists?.[0]?.name ??
+    '';
+
+  const genres = useMemo(() => {
+    const found = new Set(tracks.map((track) => track.genre));
+    return [...found].sort(
+      (a, b) => GENRE_ORDER.indexOf(a as any) - GENRE_ORDER.indexOf(b as any),
+    );
+  }, [tracks]);
+
+  const filteredTracks = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    const filtered = tracks.filter((track) => {
+      const matchesSearch = !search ||
+        track.title.toLowerCase().includes(search) ||
+        primaryArtistName(track).toLowerCase().includes(search) ||
+        (track.album?.title ?? '').toLowerCase().includes(search);
+      const hasLyrics = Boolean(track.lyrics?.trim());
+      const hasKaraoke = Boolean(track.syncedLyrics?.trim());
+      const matchesLyrics = lyricsFilter === 'all' ||
+        (lyricsFilter === 'with' && hasLyrics) ||
+        (lyricsFilter === 'without' && !hasLyrics);
+      const matchesKaraoke = karaokeFilter === 'all' ||
+        (karaokeFilter === 'with' && hasKaraoke) ||
+        (karaokeFilter === 'without' && !hasKaraoke);
+      const matchesGenre = genreFilter === 'all' || track.genre === genreFilter;
+      return matchesSearch && matchesLyrics && matchesKaraoke && matchesGenre;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'plays-desc') return b.playCount - a.playCount || a.title.localeCompare(b.title, 'ru');
+      if (sortBy === 'plays-asc') return a.playCount - b.playCount || a.title.localeCompare(b.title, 'ru');
+      if (sortBy === 'artist') {
+        return primaryArtistName(a).localeCompare(primaryArtistName(b), 'ru') ||
+          a.title.localeCompare(b.title, 'ru');
+      }
+      return a.title.localeCompare(b.title, 'ru');
+    });
+  }, [tracks, query, sortBy, lyricsFilter, karaokeFilter, genreFilter]);
+
+  const hasActiveFilters = Boolean(query) || sortBy !== 'title' ||
+    lyricsFilter !== 'all' || karaokeFilter !== 'all' || genreFilter !== 'all';
+
+  const resetFilters = () => {
+    setQuery('');
+    setSortBy('title');
+    setLyricsFilter('all');
+    setKaraokeFilter('all');
+    setGenreFilter('all');
+  };
 
   const handleFetch = async (trackId: number) => {
     setFetchingId(trackId);
@@ -76,18 +135,79 @@ function TracksTab() {
     <div>
       <div className="label-tab-header">
         <h2 className="label-tab-title">
-          {user?.role === 'LABEL' ? 'Мои треки' : 'Все треки'} ({tracks.length})
+          {user?.role === 'LABEL' ? 'Мои треки' : 'Все треки'} ({filteredTracks.length}
+          {filteredTracks.length !== tracks.length ? ` из ${tracks.length}` : ''})
         </h2>
         <p className="muted" style={{ margin: 0, fontSize: '13px' }}>
           Загрузка треков — во вкладке «Альбомы»
         </p>
       </div>
 
+      <div className="label-toolbar">
+        <input
+          type="search"
+          className="label-search-input"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по трекам и исполнителям"
+          aria-label="Поиск по трекам и исполнителям"
+        />
+        <select
+          className="label-select"
+          value={sortBy}
+          onChange={(event) => setSortBy(event.target.value as typeof sortBy)}
+          aria-label="Сортировка треков"
+        >
+          <option value="title">По названию (А–Я)</option>
+          <option value="artist">По основному исполнителю (А–Я)</option>
+          <option value="plays-desc">По прослушиваниям (больше)</option>
+          <option value="plays-asc">По прослушиваниям (меньше)</option>
+        </select>
+        <select
+          className="label-select"
+          value={lyricsFilter}
+          onChange={(event) => setLyricsFilter(event.target.value as typeof lyricsFilter)}
+          aria-label="Фильтр по тексту"
+        >
+          <option value="all">Текст: все</option>
+          <option value="with">С текстом</option>
+          <option value="without">Без текста</option>
+        </select>
+        <select
+          className="label-select"
+          value={karaokeFilter}
+          onChange={(event) => setKaraokeFilter(event.target.value as typeof karaokeFilter)}
+          aria-label="Фильтр по караоке"
+        >
+          <option value="all">Караоке: все</option>
+          <option value="with">С караоке</option>
+          <option value="without">Без караоке</option>
+        </select>
+        <select
+          className="label-select"
+          value={genreFilter}
+          onChange={(event) => setGenreFilter(event.target.value)}
+          aria-label="Фильтр по жанру"
+        >
+          <option value="all">Все жанры</option>
+          {genres.map((genre) => (
+            <option key={genre} value={genre}>{genreLabel(genre)}</option>
+          ))}
+        </select>
+        {hasActiveFilters && (
+          <button type="button" className="label-toolbar-reset" onClick={resetFilters}>
+            Сбросить
+          </button>
+        )}
+      </div>
+
       {tracks.length === 0 ? (
         <p className="muted">Пока нет треков. Загрузите первый.</p>
+      ) : filteredTracks.length === 0 ? (
+        <p className="muted">По выбранным условиям треки не найдены.</p>
       ) : (
         <div className="label-tracks-list">
-          {tracks.map((track) => (
+          {filteredTracks.map((track) => (
             <LabelTrackRow
               key={track.id}
               track={track}

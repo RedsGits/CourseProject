@@ -1296,3 +1296,22 @@ img {
     pointer-events: auto;
   }
 }
+
+@media (max-width: 700px) {
+  .label-toolbar {
+    align-items: stretch;
+  }
+
+  .label-search-input {
+    flex-basis: 100%;
+  }
+
+  .label-select {
+    flex: 1 1 calc(50% - 5px);
+    min-width: 0;
+  }
+
+  .label-toolbar-reset {
+    align-self: flex-start;
+  }
+}

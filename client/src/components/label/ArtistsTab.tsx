@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../store/auth';
 import { api } from '../../api/client';
 import CreateArtistModal from './CreateArtistModal';
@@ -23,6 +23,7 @@ export default function ArtistsTab() {
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [openedArtistId, setOpenedArtistId] = useState<number | null>(null);
+  const [query, setQuery] = useState('');
 
   const loadData = async () => {
     setLoading(true);
@@ -56,6 +57,12 @@ export default function ArtistsTab() {
     loadData();
   }, [user]);
 
+  const filteredArtists = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    if (!search) return artists;
+    return artists.filter((artist) => artist.name.toLowerCase().includes(search));
+  }, [artists, query]);
+
   const canEdit = (artistId: number) => {
     if (user?.role === 'ADMIN') return true;
     
@@ -75,7 +82,7 @@ export default function ArtistsTab() {
   return (
     <div>
       <div className="label-tab-header">
-        <h2 className="label-tab-title">Артисты ({artists.length})</h2>
+        <h2 className="label-tab-title">Артисты ({filteredArtists.length}{filteredArtists.length !== artists.length ? ` из ${artists.length}` : ''})</h2>
         {user?.role !== 'ADMIN' && (
           <button className="btn-pill" onClick={() => setCreateOpen(true)}>
             + Создать артиста
@@ -83,11 +90,29 @@ export default function ArtistsTab() {
         )}
       </div>
 
+      <div className="label-toolbar">
+        <input
+          type="search"
+          className="label-search-input"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по артистам"
+          aria-label="Поиск по артистам"
+        />
+        {query && (
+          <button type="button" className="label-toolbar-reset" onClick={() => setQuery('')}>
+            Сбросить
+          </button>
+        )}
+      </div>
+
       {artists.length === 0 ? (
         <p className="muted">Пока нет артистов. Создайте первого.</p>
+      ) : filteredArtists.length === 0 ? (
+        <p className="muted">По запросу артисты не найдены.</p>
       ) : (
         <div className="library-grid">
-          {artists.map((artist) => {
+          {filteredArtists.map((artist) => {
             const country = countryName(artist.countryCode);
             return (
               <div key={artist.id} className="library-card label-artist-card">

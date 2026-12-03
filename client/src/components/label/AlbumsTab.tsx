@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../store/auth';
 import { api } from '../../api/client';
 import TrackCover from '../TrackCover';
@@ -14,6 +14,9 @@ export default function AlbumsTab() {
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [openedAlbumId, setOpenedAlbumId] = useState<number | null>(null);
+  const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'SINGLE' | 'EP' | 'ALBUM'>('all');
+  const [sortBy, setSortBy] = useState<'title' | 'artist' | 'year-desc' | 'year-asc'>('title');
 
   const loadAlbums = async () => {
     setLoading(true);
@@ -33,6 +36,44 @@ export default function AlbumsTab() {
     loadAlbums();
   }, [user]);
 
+  const primaryArtistName = (album: Album) =>
+    album.artists?.find((artist) => artist.role === 'PRIMARY')?.name ??
+    album.artists?.[0]?.name ??
+    '';
+
+  const filteredAlbums = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    const filtered = albums.filter((album) => {
+      const matchesSearch = !search ||
+        album.title.toLowerCase().includes(search) ||
+        primaryArtistName(album).toLowerCase().includes(search);
+      const matchesType = typeFilter === 'all' || album.type === typeFilter;
+      return matchesSearch && matchesType;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'year-desc' || sortBy === 'year-asc') {
+        if (a.year == null && b.year == null) return a.title.localeCompare(b.title, 'ru');
+        if (a.year == null) return 1;
+        if (b.year == null) return -1;
+        const diff = sortBy === 'year-desc' ? b.year - a.year : a.year - b.year;
+        return diff || a.title.localeCompare(b.title, 'ru');
+      }
+      if (sortBy === 'artist') {
+        return primaryArtistName(a).localeCompare(primaryArtistName(b), 'ru') ||
+          a.title.localeCompare(b.title, 'ru');
+      }
+      return a.title.localeCompare(b.title, 'ru');
+    });
+  }, [albums, query, typeFilter, sortBy]);
+
+  const hasActiveFilters = Boolean(query) || typeFilter !== 'all' || sortBy !== 'title';
+  const resetFilters = () => {
+    setQuery('');
+    setTypeFilter('all');
+    setSortBy('title');
+  };
+
   const handleDelete = async (albumId: number, title: string) => {
     if (!confirm(`Удалить альбом «${title}»?`)) return;
     try {
@@ -51,7 +92,8 @@ export default function AlbumsTab() {
     <div>
       <div className="label-tab-header">
         <h2 className="label-tab-title">
-          {user?.role === 'LABEL' ? 'Мои альбомы' : 'Все альбомы'} ({albums.length})
+          {user?.role === 'LABEL' ? 'Мои альбомы' : 'Все альбомы'} ({filteredAlbums.length}
+          {filteredAlbums.length !== albums.length ? ` из ${albums.length}` : ''})
         </h2>
         {user?.role !== 'ADMIN' && (
           <button className="btn-pill" onClick={() => setCreateOpen(true)}>
@@ -60,11 +102,51 @@ export default function AlbumsTab() {
         )}
       </div>
 
+      <div className="label-toolbar">
+        <input
+          type="search"
+          className="label-search-input"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по альбомам и исполнителям"
+          aria-label="Поиск по альбомам и исполнителям"
+        />
+        <select
+          className="label-select"
+          value={typeFilter}
+          onChange={(event) => setTypeFilter(event.target.value as typeof typeFilter)}
+          aria-label="Фильтр по типу альбома"
+        >
+          <option value="all">Все типы</option>
+          <option value="SINGLE">Синглы</option>
+          <option value="EP">EP</option>
+          <option value="ALBUM">Альбомы</option>
+        </select>
+        <select
+          className="label-select"
+          value={sortBy}
+          onChange={(event) => setSortBy(event.target.value as typeof sortBy)}
+          aria-label="Сортировка альбомов"
+        >
+          <option value="title">По названию (А–Я)</option>
+          <option value="artist">По основному исполнителю (А–Я)</option>
+          <option value="year-desc">По году (сначала новые)</option>
+          <option value="year-asc">По году (сначала старые)</option>
+        </select>
+        {hasActiveFilters && (
+          <button type="button" className="label-toolbar-reset" onClick={resetFilters}>
+            Сбросить
+          </button>
+        )}
+      </div>
+
       {albums.length === 0 ? (
         <p className="muted">Пока нет альбомов. Создайте первый.</p>
+      ) : filteredAlbums.length === 0 ? (
+        <p className="muted">По выбранным условиям альбомы не найдены.</p>
       ) : (
         <div className="library-grid">
-          {albums.map((album) => {
+          {filteredAlbums.map((album) => {
             const primary = album.artists?.find((a) => a.role === 'PRIMARY');
             const featured = album.artists?.filter((a) => a.role === 'FEATURED') ?? [];
             const artistLine = primary
